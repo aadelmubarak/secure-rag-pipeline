@@ -99,6 +99,11 @@ class ClaudeLLM:
         return "".join(b.text for b in response.content if b.type == "text").strip()
 
 
+def groq_key() -> str:
+    # GROK_API_KEY is accepted too: an easy typo to make when adding the variable.
+    return os.environ.get("GROQ_API_KEY") or os.environ.get("GROK_API_KEY") or ""
+
+
 class GroqLLM:
     """Groq's free-tier, OpenAI-compatible chat API serving open models
     (default: Llama 3.3 70B). Uses only the standard library, so it adds no
@@ -111,7 +116,7 @@ class GroqLLM:
         self.model = model or os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
         self.max_tokens = max_tokens  # bounded output (OWASP LLM10)
         self.name = f"groq ({self.model})"
-        self._key = os.environ["GROQ_API_KEY"]
+        self._key = groq_key()
         self._fallback = GullibleMockLLM()
 
     def complete(self, system: str, user: str) -> str:
@@ -144,7 +149,7 @@ def default_llm() -> LLM:
     else the offline mock. RAG_LLM=mock forces the mock."""
     if os.environ.get("RAG_LLM", "auto") == "mock":
         return GullibleMockLLM()
-    if os.environ.get("GROQ_API_KEY"):
+    if groq_key():
         return GroqLLM()
     if os.environ.get("ANTHROPIC_API_KEY"):
         return ClaudeLLM()
