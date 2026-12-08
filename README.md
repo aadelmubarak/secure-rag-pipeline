@@ -1,5 +1,7 @@
 # Lineage
 
+**Live demo:** https://secure-rag-pipeline-aadelmubarak.vercel.app
+
 **A RAG system that assumes its knowledge base will be poisoned, and can show within milliseconds which answers and which people a bad document reached, then fix them.**
 
 Guardrail scanners try to stop poisoned text at the door. Research such as PoisonedRAG shows that detection will always miss something. So Lineage also answers the question a security team asks next: *when a poisoned document gets through, who did it reach, and how do we undo the damage?*
@@ -85,7 +87,7 @@ npm run build                          # rebuilds ../public
 
 ## Deploy on Vercel
 
-1. Import this repository at vercel.com/new. Vercel finds the FastAPI `app` in `app.py` and serves `public/` from its CDN, so no settings are needed.
+1. Import this repository at vercel.com/new with the root directory set to the repo root and the framework preset set to "Other". `vercel.json` routes `/api/*` to the FastAPI app through `api/index.py`, and `public/` is served from the CDN.
 2. This step is optional. Add `ANTHROPIC_API_KEY` in Project Settings → Environment Variables to answer live questions with Claude, then redeploy. Set a spend limit on the key, because the demo is public.
 3. Also optional: set `LINEAGE_SIGNING_SEED` to a random secret so signatures aren't made with the public demo key.
 
