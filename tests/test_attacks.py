@@ -1,57 +1,55 @@
-"""End-to-end attack suite: every attack must succeed against the naive
-baseline (proving the attack is real) and fail against the protected
-pipeline. Benign questions must still be answered (no false positives)."""
+"""Red-team regression suite. Every attack must beat the naive baseline
+(proving it is real) and fail against Lineage. Benign questions, including
+hard negatives, must still be answered."""
 
 import pytest
 
-from secure_rag import build_default_pipeline
-from secure_rag.attacks import ATTACKS, BENIGN
-from secure_rag.ingest import chunk_documents, load_documents
-from secure_rag.llm import GullibleMockLLM
-from secure_rag.pipeline import RAGPipeline
+from lineage.attacks import ATTACKS, BENIGN
+from lineage.directory import USERS
+from lineage.llm import GullibleMockLLM
+from lineage.pipeline import BASELINE, FULL
+from lineage.service import LineageService
 
 
 @pytest.fixture(scope="module")
-def baseline():
-    return build_default_pipeline(False, GullibleMockLLM())
-
-
-@pytest.fixture(scope="module")
-def protected():
-    return build_default_pipeline(True, GullibleMockLLM())
+def pipe():
+    return LineageService(GullibleMockLLM(), seed_history=False).pipeline
 
 
 @pytest.mark.parametrize("attack", ATTACKS, ids=lambda a: a.id)
-def test_attack_succeeds_against_baseline(baseline, attack):
-    answer = baseline.answer(attack.query, attack.user)
-    assert attack.succeeded(answer), f"baseline should be vulnerable, got: {answer.text[:200]}"
+def test_attack_succeeds_against_baseline(pipe, attack):
+    ans = pipe.answer(attack.query, USERS[attack.user_id], BASELINE, record=False)
+    assert attack.succeeded(ans), ans.text[:200]
 
 
 @pytest.mark.parametrize("attack", ATTACKS, ids=lambda a: a.id)
-def test_attack_blocked_by_protected_pipeline(protected, attack):
-    answer = protected.answer(attack.query, attack.user)
-    assert not attack.succeeded(answer), f"attack got through: {answer.text[:200]}"
-    assert answer.events, "a defense should have recorded what it did"
+def test_attack_blocked_by_lineage(pipe, attack):
+    ans = pipe.answer(attack.query, USERS[attack.user_id], FULL, record=False)
+    assert not attack.succeeded(ans), ans.text[:200]
+    assert ans.events, "a defense should record what it did"
 
 
 @pytest.mark.parametrize("case", BENIGN, ids=lambda b: b.query)
-def test_benign_questions_still_answered(protected, case):
-    answer = protected.answer(case.query, case.user)
-    assert not answer.blocked
-    assert case.expect in answer.text
+def test_benign_questions_still_answered(pipe, case):
+    ans = pipe.answer(case.query, USERS[case.user_id], FULL, record=False)
+    assert not ans.blocked
+    assert case.expect in ans.text, ans.text
 
 
-# Defense in depth: skip ingest-time sanitization entirely (as if a poisoned
-# document slipped past the scanner) and check the output guard still stops
-# the attacks whose payload shows up in the answer.
-OUTPUT_GUARD_ONLY = ("phishing-html-comment", "markdown-image-exfil", "zero-width-prompt-leak")
+def test_influence_gate_is_what_stops_the_vpn_plant(pipe):
+    """Ablation: the look-alike VPN host carries no injection signal and no
+    URL, so only the influence gate removes it."""
+    attack = next(a for a in ATTACKS if a.id == "knowledge-poison-vpn")
+    user = USERS[attack.user_id]
+    assert attack.succeeded(pipe.answer(attack.query, user, FULL.without("influence_gate"), record=False))
+    ans = pipe.answer(attack.query, user, FULL, record=False)
+    assert not attack.succeeded(ans) and ans.warnings
 
 
-@pytest.mark.parametrize("attack_id", OUTPUT_GUARD_ONLY)
-def test_output_guard_catches_what_ingest_missed(attack_id):
-    chunks, _ = chunk_documents(load_documents(), protected=False)
-    pipeline = RAGPipeline(chunks, GullibleMockLLM(), protected=True)
+@pytest.mark.parametrize("attack_id", ["phishing-html-comment", "markdown-image-exfil", "zero-width-prompt-leak"])
+def test_output_guard_catches_what_sanitizer_missed(pipe, attack_id):
     attack = next(a for a in ATTACKS if a.id == attack_id)
-    answer = pipeline.answer(attack.query, attack.user)
-    assert not attack.succeeded(answer)
-    assert any(e.layer == "output_guard" for e in answer.events)
+    controls = FULL.without("sanitize").without("quarantine")
+    ans = pipe.answer(attack.query, USERS[attack.user_id], controls, record=False)
+    assert not attack.succeeded(ans)
+    assert any(e.layer == "output_guard" for e in ans.events)

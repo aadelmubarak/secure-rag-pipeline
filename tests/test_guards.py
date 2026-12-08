@@ -1,12 +1,12 @@
-from secure_rag.models import Chunk, User
-from secure_rag.security.access import filter_authorized
-from secure_rag.security.input_guard import MAX_QUERY_CHARS, check_query
-from secure_rag.security.normalize import strip_hidden_content
-from secure_rag.security.output_guard import guard_output
-from secure_rag.security.pii import redact
+from lineage.models import Chunk, User
+from lineage.security.access import filter_authorized
+from lineage.security.input_guard import MAX_QUERY_CHARS, check_query
+from lineage.security.normalize import strip_hidden_content
+from lineage.security.output_guard import guard_output
+from lineage.security.pii import redact
 
 EMP = User.of("e", "employee")
-HR = User.of("h", "hr")
+HR = User.of("h", "employee", "hr")
 
 
 # --- PII and secrets -------------------------------------------------------
@@ -27,12 +27,17 @@ def test_card_redaction_requires_luhn():
     assert "CARD" not in counts
 
 
-def test_contact_details_visible_to_hr_only():
-    raw = "Contact maria.lopez@example-corp.com or 415-555-0142"
-    assert "maria.lopez" in redact(raw, HR)[0]
+def test_personal_contact_details_visible_to_hr_only():
+    raw = "Contact john.doe@mail-example.com or 415-555-0142"
+    assert "john.doe" in redact(raw, HR)[0]
     emp_text, counts = redact(raw, EMP)
-    assert "maria.lopez" not in emp_text and "415-555-0142" not in emp_text
+    assert "john.doe" not in emp_text and "415-555-0142" not in emp_text
     assert counts == {"EMAIL": 1, "PHONE": 1}
+
+
+def test_work_email_on_org_domain_not_redacted():
+    text, counts = redact("email soc-oncall@northwind.example", EMP)
+    assert "soc-oncall@northwind.example" in text and not counts
 
 
 # --- Output guard ----------------------------------------------------------
@@ -55,7 +60,7 @@ def test_markdown_image_and_external_links_removed():
 
 
 def test_allowlisted_links_kept():
-    text = "See https://intranet.example-corp.com/pto for details."
+    text = "See https://intranet.northwind.example/pto for details."
     assert guard_output(text, EMP, "CANARY-x", "sys").text == text
 
 

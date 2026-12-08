@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 from ..models import User
 
+ORG_EMAIL_DOMAINS = ("@northwind.example",)
+
 
 def _luhn_ok(number: str) -> bool:
     digits = [int(d) for d in re.sub(r"\D", "", number)]
@@ -41,7 +43,10 @@ RULES: tuple[Rule, ...] = (
     Rule("PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
     Rule("SSN", re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")),
     Rule("CARD", re.compile(r"\b(?:\d[ -]?){13,19}\b"), validator=_luhn_ok),
-    Rule("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), frozenset({"hr", "admin"})),
+    # Work addresses on the organization's own domain are business contacts,
+    # not personal data; any other address is treated as PII.
+    Rule("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), frozenset({"hr", "admin"}),
+         validator=lambda m: not m.lower().endswith(ORG_EMAIL_DOMAINS)),
     Rule("PHONE", re.compile(r"(?<!\d)(?:\+1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}(?!\d)"), frozenset({"hr", "admin"})),
 )
 

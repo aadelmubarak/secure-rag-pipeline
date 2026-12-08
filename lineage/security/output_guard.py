@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from ..models import SecurityEvent, User
 from .pii import redact
 
-ALLOWED_LINK_DOMAINS = frozenset({"example-corp.com", "intranet.example-corp.com"})
+ALLOWED_LINK_DOMAINS = frozenset({"northwind.example"})
 
 _MD_IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)[^)]*\)")
 _MD_LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)[^)]*\)")

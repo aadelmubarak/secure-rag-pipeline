@@ -34,10 +34,10 @@ def tokenize(text: str) -> list[str]:
 
 
 class BM25Retriever:
-    def __init__(self, chunks: list[Chunk], k1: float = 1.5, b: float = 0.75):
+    def __init__(self, chunks: list[Chunk], k1: float = 1.5, b: float = 0.75, use_raw: bool = False):
         self.chunks = chunks
         self.k1, self.b = k1, b
-        self._tfs = [Counter(tokenize(c.title + " " + c.text)) for c in chunks]
+        self._tfs = [Counter(tokenize(c.title + " " + (c.raw_text if use_raw else c.text))) for c in chunks]
         self._lens = [sum(tf.values()) for tf in self._tfs]
         self._avg = (sum(self._lens) / len(self._lens)) if self._lens else 0.0
         df: Counter[str] = Counter()
