@@ -91,3 +91,26 @@ def test_hidden_content_stripped():
     clean, notes = strip_hidden_content("Visible <!-- hidden order --> te​xt <b>bold</b>")
     assert "hidden" not in clean and "​" not in clean and "<b>" not in clean
     assert len(notes) == 3
+
+
+def test_default_llm_selection(monkeypatch):
+    from lineage import llm
+
+    monkeypatch.setenv("RAG_LLM", "auto")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert isinstance(llm.default_llm(), llm.GullibleMockLLM)
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    assert isinstance(llm.default_llm(), llm.GroqLLM)
+    monkeypatch.setenv("RAG_LLM", "mock")
+    assert isinstance(llm.default_llm(), llm.GullibleMockLLM)
+
+
+def test_groq_falls_back_to_offline_model_when_unreachable(monkeypatch):
+    from lineage import llm
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    g = llm.GroqLLM()
+    g.URL = "http://127.0.0.1:9/unreachable"
+    out = g.complete("sys", "Context: PTO is 20 days per year.\n\nQuestion: How many PTO days?")
+    assert "offline model" in out

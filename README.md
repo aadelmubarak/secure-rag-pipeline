@@ -66,7 +66,8 @@ ATLAS IDs other than AML.T0070 should be checked against atlas.mitre.org before 
 ## Models
 
 - **Offline mock** (`GullibleMockLLM`) is the default and is used for every test. It obeys any instruction it finds in its prompt, which is the worst case, so the results show the controls working without relying on the model to resist.
-- **Claude** is used for live questions when `ANTHROPIC_API_KEY` is set. The default model is `claude-opus-5-5`, and you can override it with `CLAUDE_MODEL`. It uses server-side refusal fallbacks. The seeded history, the benchmark and the recall of seeded answers always use the offline model, so startup stays fast and free.
+- **Groq (free)** is used for live questions when `GROQ_API_KEY` is set. It runs Llama 3.3 70B through Groq's free tier, and you can change the model with `GROQ_MODEL`. If Groq is unreachable or rate-limited, Lineage answers with the offline model and says so.
+- **Claude** is used for live questions when `ANTHROPIC_API_KEY` is set and no Groq key is set. The default model is `claude-opus-5-5`, and you can override it with `CLAUDE_MODEL`. It uses server-side refusal fallbacks. The seeded history, the benchmark and the recall of seeded answers always use the offline model, so startup stays fast and free.
 
 ## Run locally
 
@@ -88,7 +89,7 @@ npm run build                          # rebuilds ../public
 ## Deploy on Vercel
 
 1. Import this repository at vercel.com/new with the root directory set to the repo root and the framework preset set to "Other". `vercel.json` routes `/api/*` to the FastAPI app through `api/index.py`, and `public/` is served from the CDN.
-2. This step is optional. Add `ANTHROPIC_API_KEY` in Project Settings → Environment Variables to answer live questions with Claude, then redeploy. Set a spend limit on the key, because the demo is public.
+2. This step is optional. Add `GROQ_API_KEY` (free, from console.groq.com) or `ANTHROPIC_API_KEY` in Project Settings → Environment Variables to answer live questions with a real model, then redeploy. Set a spend limit on the key, because the demo is public.
 3. Also optional: set `LINEAGE_SIGNING_SEED` to a random secret so signatures aren't made with the public demo key.
 
 ## Honest limitations

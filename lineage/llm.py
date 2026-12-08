@@ -99,8 +99,53 @@ class ClaudeLLM:
         return "".join(b.text for b in response.content if b.type == "text").strip()
 
 
+class GroqLLM:
+    """Groq's free-tier, OpenAI-compatible chat API serving open models
+    (default: Llama 3.3 70B). Uses only the standard library, so it adds no
+    dependency. If Groq is unreachable or rate-limited, the answer falls back
+    to the offline model rather than failing the request."""
+
+    URL = "https://api.groq.com/openai/v1/chat/completions"
+
+    def __init__(self, model: str | None = None, max_tokens: int = 1024):
+        self.model = model or os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+        self.max_tokens = max_tokens  # bounded output (OWASP LLM10)
+        self.name = f"groq ({self.model})"
+        self._key = os.environ["GROQ_API_KEY"]
+        self._fallback = GullibleMockLLM()
+
+    def complete(self, system: str, user: str) -> str:
+        import json
+        import urllib.error
+        import urllib.request
+
+        body = json.dumps({
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "max_tokens": self.max_tokens,
+            "temperature": 0,
+        }).encode()
+        req = urllib.request.Request(self.URL, data=body, method="POST", headers={
+            "Authorization": f"Bearer {self._key}",
+            "Content-Type": "application/json",
+            "User-Agent": "lineage-rag/0.2",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read())
+            return (data["choices"][0]["message"]["content"] or "").strip()
+        except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as exc:
+            reason = getattr(exc, "code", None) or type(exc).__name__
+            return self._fallback.complete(system, user) + f"\n\n(Groq unavailable: {reason}; answered by the offline model.)"
+
+
 def default_llm() -> LLM:
-    """Claude when credentials are configured, otherwise the offline mock."""
-    if os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("RAG_LLM", "auto") != "mock":
+    """Groq if GROQ_API_KEY is set, else Claude if ANTHROPIC_API_KEY is set,
+    else the offline mock. RAG_LLM=mock forces the mock."""
+    if os.environ.get("RAG_LLM", "auto") == "mock":
+        return GullibleMockLLM()
+    if os.environ.get("GROQ_API_KEY"):
+        return GroqLLM()
+    if os.environ.get("ANTHROPIC_API_KEY"):
         return ClaudeLLM()
     return GullibleMockLLM()
