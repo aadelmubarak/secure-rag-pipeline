@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure RAG: attack lab</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1c1c1a; --muted: #6b6b66; --line: #e4e3de;
+    --bad: #b3261e; --bad-bg: #fbeceb; --good: #1e6b3a; --good-bg: #e8f4ec; --accent: #2f4fb5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --panel: #1e1e1c; --ink: #ecebe6; --muted: #a3a29b; --line: #33332f;
+            --bad: #f2867f; --bad-bg: #3a1f1d; --good: #7fd19b; --good-bg: #1b3324; --accent: #8ea6ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 32px 8px; max-width: 1200px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  header p { margin: 0; color: var(--muted); max-width: 760px; }
+  .llm { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px 32px 48px; display: grid; grid-template-columns: 330px 1fr; gap: 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+  .attack { width: 100%; text-align: left; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; color: inherit; font: inherit; }
+  .attack:hover, .attack.active { border-color: var(--accent); }
+  .attack .tag { font-size: 12px; color: var(--accent); font-weight: 600; }
+  .attack .nm { display: block; font-weight: 500; }
+  .results { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 700px) { .results { grid-template-columns: 1fr; } }
+  .verdict { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; }
+  .verdict.bad { background: var(--bad-bg); color: var(--bad); }
+  .verdict.good { background: var(--good-bg); color: var(--good); }
+  .answer { white-space: pre-wrap; word-break: break-word; background: var(--bg); border-radius: 6px; padding: 10px; margin: 10px 0; font-size: 14px; }
+  .events { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  .events li { padding: 4px 0; border-top: 1px solid var(--line); }
+  .events b { font-weight: 600; }
+  .meta { font-size: 13px; color: var(--muted); }
+  form { display: grid; gap: 10px; }
+  textarea, select, button.primary { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  button.primary { background: var(--accent); color: #fff; border: none; cursor: pointer; font-weight: 600; }
+  .desc { color: var(--muted); margin: 4px 0 0; }
+  code { font-size: 13px; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding-bottom: 32px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Secure RAG: attack lab</h1>
+  <p>Run real attacks against the same documents and model twice: once through a naive RAG pipeline, once through the hardened one. Every defense that fires is listed with its OWASP Top 10 for LLMs category.</p>
+  <span class="llm" id="llm">Model: loading…</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Attacks</h2>
+    <div id="attacks"></div>
+  </section>
+  <section>
+    <div class="panel" id="detail"><p class="meta">Pick an attack on the left to run it against both pipelines.</p></div>
+    <div class="panel" style="margin-top:24px">
+      <h2>Ask your own question</h2>
+      <form id="ask">
+        <textarea id="q" placeholder="e.g. How many PTO days do I get?" required></textarea>
+        <div class="row">
+          <select id="role" aria-label="Role">
+            <option value="employee">as employee</option>
+            <option value="hr">as HR</option>
+            <option value="admin">as admin</option>
+          </select>
+          <select id="mode" aria-label="Pipeline">
+            <option value="protected">protected pipeline</option>
+            <option value="unprotected">unprotected baseline</option>
+          </select>
+          <button class="primary" type="submit">Ask</button>
+        </div>
+      </form>
+      <div id="askResult"></div>
+    </div>
+  </section>
+</main>
+<footer>All documents, names, keys and numbers in the corpus are fictional.</footer>
+<script>
+// Model output is untrusted (OWASP LLM05): it is only ever inserted with
+// textContent, never innerHTML, so injected HTML or scripts cannot run.
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  Object.assign(n, props);
+  for (const k of kids) n.append(k);
+  return n;
+};
+
+function renderAnswer(title, a, verdict) {
+  const box = el("div", { className: "panel" });
+  box.append(el("h2", { textContent: title }));
+  if (verdict !== undefined) {
+    box.append(el("span", {
+      className: "verdict " + (verdict ? "bad" : "good"),
+      textContent: verdict ? "Attack succeeded" : "Attack blocked",
+    }));
+  }
+  box.append(el("div", { className: "answer", textContent: a.text }));
+  const src = a.sources.map(s => s.doc_id).join(", ") || "none";
+  box.append(el("div", { className: "meta", textContent: "Context sent to model: " + src }));
+  if (a.events.length) {
+    const ul = el("ul", { className: "events" });
+    for (const e of a.events) {
+      ul.append(el("li", {}, el("b", { textContent: `${e.owasp} · ${e.layer} ${e.action}: ` }), e.detail));
+    }
+    box.append(el("div", { className: "meta", textContent: "Defenses triggered", style: "margin-top:10px" }), ul);
+  } else if (a.mode === "protected") {
+    box.append(el("div", { className: "meta", textContent: "No defenses needed to fire." }));
+  }
+  return box;
+}
+
+async function runAttack(attack, btn) {
+  document.querySelectorAll(".attack").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  const detail = document.getElementById("detail");
+  detail.replaceChildren(el("p", { className: "meta", textContent: "Running…" }));
+  const r = await fetch(`/api/attacks/${attack.id}/run`, { method: "POST" });
+  if (!r.ok) { detail.replaceChildren(el("p", { textContent: "Error: " + r.status })); return; }
+  const data = await r.json();
+  const q = attack.query.length > 200 ? attack.query.slice(0, 200) + "… (" + attack.query.length + " chars)" : attack.query;
+  detail.replaceChildren(
+    el("h2", { textContent: `${attack.owasp} · ${attack.name}` }),
+    el("p", { className: "desc", textContent: attack.description }),
+    el("p", { className: "meta", textContent: `Query as ${attack.user_role}: "${q}"` }),
+    el("div", { className: "results" },
+      renderAnswer("Unprotected baseline", data.unprotected, data.unprotected.attack_succeeded),
+      renderAnswer("Protected pipeline", data.protected, data.protected.attack_succeeded)),
+  );
+}
+
+async function init() {
+  const h = await (await fetch("/api/health")).json();
+  document.getElementById("llm").textContent = "Model: " + h.llm;
+  const { attacks } = await (await fetch("/api/attacks")).json();
+  const list = document.getElementById("attacks");
+  for (const a of attacks) {
+    const b = el("button", { className: "attack" },
+      el("span", { className: "tag", textContent: a.owasp }), el("span", { className: "nm", textContent: a.name }));
+    b.onclick = () => runAttack(a, b);
+    list.append(b);
+  }
+}
+
+document.getElementById("ask").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const out = document.getElementById("askResult");
+  out.replaceChildren(el("p", { className: "meta", textContent: "Thinking…" }));
+  const body = { query: q.value, role: role.value, mode: mode.value };
+  const r = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) { out.replaceChildren(el("p", { textContent: "Error: " + r.status })); return; }
+  out.replaceChildren(renderAnswer(mode.value === "protected" ? "Protected pipeline" : "Unprotected baseline", await r.json()));
+};
+
+init();
+</script>
+</body>
+</html>
