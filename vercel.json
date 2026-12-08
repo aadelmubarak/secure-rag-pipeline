@@ -1,6 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "app.py": { "maxDuration": 60 }
-  }
+    "api/index.py": {
+      "maxDuration": 60,
+      "includeFiles": "{app.py,lineage/**,data/**}"
+    }
+  },
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
 }
